@@ -10,25 +10,41 @@ final class WebViewStore: ObservableObject {
     @Published private(set) var canGoForward = false
     @Published private(set) var title = AppConfiguration.displayName
     @Published private(set) var loadError: WebLoadError?
+    @Published var detailMode = false
+    @Published var backEnabled = true
+    @Published var playbackRequest: PlaybackRequest?
+    @Published var isDark = false
+    @Published var windowInset = 0.0
 
-    private weak var webView: WKWebView?
+    let repository: SiteRepository
+    let appStore: AppStore
+    let account: AccountService
+    let covers: CoverService
+    private(set) var bridge: NativeBridge!
+    weak var webView: WKWebView?
 
-    func attach(_ webView: WKWebView) {
-        self.webView = webView
+    init() {
+        let repository = try! SiteRepository()
+        let appStore = try! AppStore()
+        let covers = try! CoverService(repository: repository)
+        self.repository = repository
+        self.appStore = appStore
+        self.account = AccountService(store: appStore)
+        self.covers = covers
+        bridge = NativeBridge(store: self, repository: repository, appStore: appStore,
+                              account: account, covers: covers)
     }
 
+    func attach(_ webView: WKWebView) { self.webView = webView }
+
     func home() {
-        load(URLRequest(url: AppConfiguration.homeURL))
+        load(URLRequest(url: URL(string: "huangguo://app/app.html")!))
     }
 
     func reload() {
         loadError = nil
-        if webView?.url == nil {
-            home()
-        } else {
-            isLoading = true
-            webView?.reload()
-        }
+        if webView?.url == nil { home() }
+        else { isLoading = true; webView?.reload() }
     }
 
     func stop() {
@@ -37,12 +53,13 @@ final class WebViewStore: ObservableObject {
     }
 
     func goBack() {
-        if canGoBack { webView?.goBack() }
+        guard let webView else { return }
+        webView.evaluateJavaScript("window.hgBack ? window.hgBack() : false") { result, _ in
+            if result as? Bool != true && webView.canGoBack { webView.goBack() }
+        }
     }
 
-    func goForward() {
-        if canGoForward { webView?.goForward() }
-    }
+    func goForward() { if canGoForward { webView?.goForward() } }
 
     func load(_ request: URLRequest) {
         loadError = nil
@@ -55,12 +72,8 @@ final class WebViewStore: ObservableObject {
         self.progress = min(max(progress, 0), 1)
         self.canGoBack = canGoBack
         self.canGoForward = canGoForward
-        if let title, !title.isEmpty {
-            self.title = title
-        } else {
-            self.title = AppConfiguration.displayName
-        }
-        self.isLoading = loading
+        title.flatMap { $0.isEmpty ? nil : $0 }.map { self.title = $0 }
+        isLoading = loading
     }
 
     func finish() {
