@@ -1,0 +1,84 @@
+name: iOS Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - 'app/src/main/assets/app-icon.png'
+      - 'scripts/restore_ios_icon.sh'
+      - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show build environment
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Restore app icon
+        run: bash scripts/restore_ios_icon.sh
+
+      - name: Run core tests
+        working-directory: ios
+        run: swift test
+
+      - name: Build unsigned iOS app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Huangguo.xcodeproj \
+            -scheme Huangguo \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build | tee build.log
+
+      - name: Package unsigned IPA
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Huangguo.xcodeproj \
+            -scheme Huangguo \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            -showBuildSettings > "$RUNNER_TEMP/build-settings.txt"
+          APP_PATH="$(awk -F ' = ' '$1 ~ /TARGET_BUILD_DIR$/ { dir=$2 } $1 ~ /FULL_PRODUCT_NAME$/ { name=$2 } END { print dir "/" name }' "$RUNNER_TEMP/build-settings.txt")"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$GITHUB_WORKSPACE/ios/Huangguo-unsigned.ipa" Payload
+          test -s "$GITHUB_WORKSPACE/ios/Huangguo-unsigned.ipa"
+
+      - name: Upload unsigned IPA
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Huangguo-unsigned-ipa
+          path: ios/Huangguo-unsigned.ipa
+          retention-days: 7
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Huangguo-build-log
+          path: ios/build.log
+          if-no-files-found: warn
+          retention-days: 7
