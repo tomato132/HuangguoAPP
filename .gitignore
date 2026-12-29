@@ -17,3 +17,9 @@ keystore.properties
 *.apk
 *.aab
 *.ap_
+
+# iOS build artifacts
+ios/.build/
+ios/DerivedData/
+ios/build.log
+*.ipa
