@@ -61,7 +61,9 @@ jobs:
           APP_PATH="$(awk -F ' = ' '$1 ~ /TARGET_BUILD_DIR$/ { dir=$2 } $1 ~ /FULL_PRODUCT_NAME$/ { name=$2 } END { print dir "/" name }' "$RUNNER_TEMP/build-settings.txt")"
           test -d "$APP_PATH"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+          APP_NAME="$(basename "$APP_PATH")"
+          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/$APP_NAME"
+          test -f "$RUNNER_TEMP/ipa/Payload/$APP_NAME/Info.plist"
           cd "$RUNNER_TEMP/ipa"
           zip -qry "$GITHUB_WORKSPACE/ios/Huangguo-unsigned.ipa" Payload
           test -s "$GITHUB_WORKSPACE/ios/Huangguo-unsigned.ipa"
